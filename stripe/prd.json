@@ -1,0 +1,399 @@
+{
+  "project": "API Twins - Stripe",
+  "branchName": "ralph/stripe-shallow-clone",
+  "description": "Shallow clone of the Stripe REST API returning correctly-shaped JSON with dummy data. Drop-in replacement for integration tests and local development.",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Project scaffolding and server setup",
+      "description": "As a developer, I need the base Express/Node project with TypeScript so all subsequent stories have a foundation to build on.",
+      "acceptanceCriteria": [
+        "Initialize Node.js project with TypeScript",
+        "Install Express and required dependencies (express, uuid or nanoid for ID generation, typescript, ts-node, @types/*)",
+        "Create tsconfig.json with strict mode",
+        "Create src/index.ts entry point that starts an Express server on port 12111",
+        "Server responds to GET /v1/health with { status: 'ok' }",
+        "Add npm scripts: dev (ts-node), build (tsc), start",
+        "Typecheck passes"
+      ],
+      "priority": 1,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-002",
+      "title": "Global middleware: auth, content-type parsing, versioning, idempotency",
+      "description": "As a developer, I need global middleware that handles authentication, request parsing, Stripe-Version echo, and idempotency headers per the spec.",
+      "acceptanceCriteria": [
+        "Middleware rejects requests without Authorization header with 401 and Stripe error body",
+        "Middleware rejects tokens not prefixed with sk_test_ with 401",
+        "Middleware accepts any sk_test_* token",
+        "Parses both application/x-www-form-urlencoded and application/json request bodies",
+        "Responses always have Content-Type: application/json",
+        "If Stripe-Version header is present in request, echo it back in response",
+        "Accept Idempotency-Key header on POST requests without error (no replay semantics needed)",
+        "Typecheck passes"
+      ],
+      "priority": 2,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-003",
+      "title": "Shared utilities: ID generation, error responses, pagination, in-memory store",
+      "description": "As a developer, I need reusable utilities for ID generation, standard Stripe error formatting, list pagination, and an in-memory data store.",
+      "acceptanceCriteria": [
+        "ID generator function that takes a prefix string and returns {prefix}{random_alphanumeric(14-24)}",
+        "Error response helper that returns { error: { type, message, code, param } } with correct HTTP status",
+        "Supports error types: api_error, card_error, idempotency_error, invalid_request_error",
+        "List/pagination helper that accepts limit (1-100, default 10), starting_after, ending_before and returns { object: 'list', url, has_more, data } envelope",
+        "In-memory store class/module with get, set, list, delete operations keyed by resource type and ID",
+        "Common fields helper that adds id, object, created (unix timestamp), livemode (false), metadata ({}) to new objects",
+        "Typecheck passes"
+      ],
+      "priority": 3,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-004",
+      "title": "Customers: CRUD + List endpoints",
+      "description": "As a developer, I want to create, retrieve, update, delete, and list Customer objects at /v1/customers.",
+      "acceptanceCriteria": [
+        "POST /v1/customers creates a customer with cus_ prefixed ID and all fields from spec (name, email, phone, description, address, shipping, metadata, balance, invoice_prefix, invoice_settings, preferred_locales, tax_exempt)",
+        "GET /v1/customers/:id retrieves a customer or returns 404 with resource_missing error",
+        "POST /v1/customers/:id updates mutable fields on existing customer",
+        "DELETE /v1/customers/:id returns { id, object: 'customer', deleted: true }",
+        "GET /v1/customers returns paginated list with correct envelope",
+        "Response shape matches spec exactly including all default/null fields (currency, default_source, delinquent, discount, next_invoice_sequence, test_clock, etc.)",
+        "Typecheck passes"
+      ],
+      "priority": 4,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-005",
+      "title": "Payment Methods: Create, Retrieve, Update, List endpoints",
+      "description": "As a developer, I want to create, retrieve, update, and list Payment Method objects at /v1/payment_methods.",
+      "acceptanceCriteria": [
+        "POST /v1/payment_methods creates a PM with pm_ prefixed ID; requires type parameter (returns 400 if missing)",
+        "For type=card: derives last4 from last 4 digits of number, sets brand based on first digit (4=visa, 5=mastercard, 3=amex, 6=discover, else unknown), stores exp_month/exp_year, sets cvc_check to 'pass', generates random fingerprint",
+        "Response includes full card object with checks, networks, three_d_secure_usage, wallet, generated_from, display_brand, funding, country fields",
+        "Response includes billing_details object with address, email, name, phone",
+        "GET /v1/payment_methods/:id retrieves a PM or returns 404",
+        "POST /v1/payment_methods/:id updates billing_details and metadata",
+        "GET /v1/payment_methods requires customer query param (returns 400 if missing), returns paginated list; supports optional type filter",
+        "Typecheck passes"
+      ],
+      "priority": 5,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-006",
+      "title": "Payment Methods: Attach, Detach, and Customer sub-routes",
+      "description": "As a developer, I want to attach/detach payment methods to customers and access PMs via customer sub-routes.",
+      "acceptanceCriteria": [
+        "POST /v1/payment_methods/:id/attach sets customer field on PM; requires customer param (400 if missing); returns 404 if PM not found",
+        "POST /v1/payment_methods/:id/detach clears customer field on PM; returns 404 if PM not found",
+        "GET /v1/customers/:cid/payment_methods lists PMs where customer matches cid; returns paginated list",
+        "GET /v1/customers/:cid/payment_methods/:id retrieves specific PM belonging to customer; returns 404 if not found or not attached to that customer",
+        "Typecheck passes"
+      ],
+      "priority": 6,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-007",
+      "title": "Charges: CRUD + List + Capture endpoints",
+      "description": "As a developer, I want to create, retrieve, update, list, and capture Charge objects at /v1/charges.",
+      "acceptanceCriteria": [
+        "POST /v1/charges creates a charge with ch_ prefixed ID; requires amount and currency (400 if missing)",
+        "Charge response matches spec shape: amount, amount_captured, amount_refunded, balance_transaction (txn_ ID), billing_details, calculated_statement_descriptor, captured, currency, customer, description, disputed (false), failure_code/message (null), fraud_details ({}), outcome (authorized), paid (true), payment_intent, payment_method, payment_method_details, receipt_email/number/url, refunded (false), refunds (embedded empty list), status",
+        "If capture=false on create, set captured=false, amount_captured=0, status='pending'",
+        "GET /v1/charges/:id retrieves a charge or returns 404",
+        "POST /v1/charges/:id updates metadata, description, receipt_email",
+        "GET /v1/charges returns paginated list",
+        "POST /v1/charges/:id/capture transitions pending charge to captured, sets amount_captured=amount, status='succeeded'",
+        "Typecheck passes"
+      ],
+      "priority": 7,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-008",
+      "title": "Payment Intents: Create, Retrieve, Update, List endpoints",
+      "description": "As a developer, I want to create, retrieve, update, and list Payment Intent objects at /v1/payment_intents.",
+      "acceptanceCriteria": [
+        "POST /v1/payment_intents creates a PI with pi_ prefixed ID; requires amount and currency (400 if missing)",
+        "Generates client_secret in format {pi_id}_secret_{random_24_chars}",
+        "Status logic on create: no PM -> requires_payment_method; PM but no confirm -> requires_confirmation; confirm=true with PM -> succeeded (or requires_capture if capture_method=manual)",
+        "When confirming on create, auto-generates a Charge object and sets latest_charge",
+        "Response matches spec shape: all fields including amount_capturable, amount_details, amount_received, automatic_payment_methods, canceled_at, cancellation_reason, capture_method, confirmation_method, payment_method_options, payment_method_types, processing, transfer_data, transfer_group, etc.",
+        "GET /v1/payment_intents/:id retrieves or returns 404",
+        "POST /v1/payment_intents/:id updates mutable fields",
+        "GET /v1/payment_intents returns paginated list",
+        "Typecheck passes"
+      ],
+      "priority": 8,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-009",
+      "title": "Payment Intents: Confirm, Capture, Cancel actions",
+      "description": "As a developer, I want to confirm, capture, and cancel Payment Intents via action endpoints.",
+      "acceptanceCriteria": [
+        "POST /v1/payment_intents/:id/confirm transitions PI to succeeded (or requires_capture if capture_method=manual); accepts optional payment_method and return_url params",
+        "On confirm, auto-generates a Charge and links it via latest_charge; sets amount_received=amount",
+        "POST /v1/payment_intents/:id/capture transitions from requires_capture to succeeded; accepts optional amount_to_capture (defaults to full amount); sets amount_received and amount_capturable accordingly",
+        "POST /v1/payment_intents/:id/cancel sets status=canceled, canceled_at=now; accepts optional cancellation_reason",
+        "Returns 400 if action is invalid for current status (e.g. confirm on already succeeded)",
+        "Typecheck passes"
+      ],
+      "priority": 9,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-010",
+      "title": "Products: CRUD + List + Delete endpoints",
+      "description": "As a developer, I want to create, retrieve, update, delete, and list Product objects at /v1/products.",
+      "acceptanceCriteria": [
+        "POST /v1/products creates a product with prod_ prefixed ID; requires name (400 if missing)",
+        "Supports optional params: active, description, id (custom), images (up to 8), metadata, default_price_data, shippable, statement_descriptor, tax_code, unit_label, url",
+        "Response matches spec shape: active (default true), default_price (null), images ([]), marketing_features ([]), package_dimensions (null), updated timestamp, all nullable fields",
+        "GET /v1/products/:id retrieves or returns 404",
+        "POST /v1/products/:id updates mutable fields, sets updated timestamp",
+        "DELETE /v1/products/:id returns { id, object: 'product', deleted: true }",
+        "GET /v1/products returns paginated list",
+        "Typecheck passes"
+      ],
+      "priority": 10,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-011",
+      "title": "Prices: Create, Retrieve, Update, List endpoints",
+      "description": "As a developer, I want to create, retrieve, update, and list Price objects at /v1/prices.",
+      "acceptanceCriteria": [
+        "POST /v1/prices creates a price with price_ prefixed ID; requires currency (400 if missing); requires product or product_data",
+        "If product_data provided, auto-creates a Product and links it",
+        "Supports: unit_amount, unit_amount_decimal, active, billing_scheme, recurring (interval required within), metadata, nickname, tax_behavior, lookup_key, transform_quantity",
+        "Sets type field to 'recurring' if recurring object present, otherwise 'one_time'",
+        "Response matches spec shape including custom_unit_amount (null), tiers_mode (null), all fields",
+        "GET /v1/prices/:id retrieves or returns 404",
+        "POST /v1/prices/:id only allows updating active, metadata, nickname, lookup_key (prices are immutable otherwise)",
+        "GET /v1/prices returns paginated list",
+        "Typecheck passes"
+      ],
+      "priority": 11,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-012",
+      "title": "Subscriptions: Create and Retrieve endpoints",
+      "description": "As a developer, I want to create and retrieve Subscription objects at /v1/subscriptions.",
+      "acceptanceCriteria": [
+        "POST /v1/subscriptions creates a subscription with sub_ prefixed ID; requires customer and items (400 if missing)",
+        "Each item in items array requires price; generates si_ prefixed subscription item IDs",
+        "Sets status to 'active' (or 'trialing' if trial_period_days > 0)",
+        "Computes current_period_end = current_period_start + interval from the price's recurring config",
+        "Generates a dummy Invoice for latest_invoice field",
+        "Response matches full spec shape: application, application_fee_percent, automatic_tax, billing_cycle_anchor, cancel_at, cancel_at_period_end, canceled_at, cancellation_details, collection_method, days_until_due, default_payment_method, default_source, default_tax_rates, discounts, ended_at, invoice_settings, items (embedded list with full price objects), payment_settings, pending_*, schedule, start_date, test_clock, transfer_data, trial_end, trial_start, trial_settings",
+        "GET /v1/subscriptions/:id retrieves or returns 404",
+        "Typecheck passes"
+      ],
+      "priority": 12,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-013",
+      "title": "Subscriptions: Update, Cancel, List, Resume endpoints",
+      "description": "As a developer, I want to update, cancel, list, and resume Subscription objects.",
+      "acceptanceCriteria": [
+        "POST /v1/subscriptions/:id updates mutable fields (default_payment_method, description, metadata, cancel_at_period_end, items, payment_behavior, proration_behavior, etc.)",
+        "DELETE /v1/subscriptions/:id cancels subscription: sets status=canceled, canceled_at=now, ended_at=now; accepts optional cancellation_details, invoice_now, prorate params",
+        "GET /v1/subscriptions returns paginated list; supports customer and status query filters",
+        "POST /v1/subscriptions/:id/resume resumes a paused subscription (sets status back to active)",
+        "Typecheck passes"
+      ],
+      "priority": 13,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-014",
+      "title": "Invoices: Create, Retrieve, Update, Delete, List endpoints",
+      "description": "As a developer, I want basic CRUD + List for Invoice objects at /v1/invoices.",
+      "acceptanceCriteria": [
+        "POST /v1/invoices creates an invoice with in_ prefixed ID; requires customer (400 if missing); initial status is 'draft'",
+        "Supports: auto_advance, collection_method, description, metadata, subscription, days_until_due, due_date, footer, custom_fields, currency",
+        "Response matches full spec shape: account_country, account_name, amount_due/paid/remaining/shipping, attempt_count, attempted, automatic_tax, billing_reason, customer_address/email/name/phone/shipping/tax_exempt/tax_ids, effective_at, ending_balance, hosted_invoice_url, invoice_pdf, lines (embedded list), number, paid, paid_out_of_band, payment_intent, period_end/start, receipt_number, rendering, shipping_cost/details, starting_balance, statement_descriptor, status_transitions, subtotal, subtotal_excluding_tax, tax, total, total_discount_amounts, total_excluding_tax, total_tax_amounts, webhooks_delivered_at",
+        "GET /v1/invoices/:id retrieves or returns 404",
+        "POST /v1/invoices/:id updates mutable fields on draft invoices",
+        "DELETE /v1/invoices/:id deletes draft invoice; returns { id, object: 'invoice', deleted: true }; returns 400 if not draft",
+        "GET /v1/invoices returns paginated list",
+        "Typecheck passes"
+      ],
+      "priority": 14,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-015",
+      "title": "Invoices: Finalize, Pay, Send, Void, Mark Uncollectible actions",
+      "description": "As a developer, I want invoice lifecycle action endpoints.",
+      "acceptanceCriteria": [
+        "POST /v1/invoices/:id/finalize transitions draft -> open; sets status_transitions.finalized_at; sets effective_at",
+        "POST /v1/invoices/:id/pay transitions open -> paid; sets amount_paid=amount_due, amount_remaining=0, paid=true, status_transitions.paid_at",
+        "POST /v1/invoices/:id/send transitions open invoice for manual payment (sets collection_method to send_invoice if needed)",
+        "POST /v1/invoices/:id/void transitions open -> void; sets status_transitions.voided_at",
+        "POST /v1/invoices/:id/mark_uncollectible transitions open -> uncollectible; sets status_transitions.marked_uncollectible_at",
+        "Returns 400 if action is invalid for current status",
+        "Typecheck passes"
+      ],
+      "priority": 15,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-016",
+      "title": "Refunds: Create, Retrieve, Update, List, Cancel endpoints",
+      "description": "As a developer, I want to create, retrieve, update, list, and cancel Refund objects at /v1/refunds.",
+      "acceptanceCriteria": [
+        "POST /v1/refunds creates a refund with re_ prefixed ID; requires charge or payment_intent (400 if neither)",
+        "If amount not specified, defaults to full charge amount",
+        "Refund immediately succeeds (status: 'succeeded')",
+        "Updates parent Charge: increments amount_refunded, sets refunded=true if fully refunded",
+        "Generates balance_transaction with txn_ prefix",
+        "Response matches spec shape: destination_details, failure_balance_transaction, failure_reason, instructions_email, next_action, reason, receipt_number, source_transfer_reversal, transfer_reversal",
+        "GET /v1/refunds/:id retrieves or returns 404",
+        "POST /v1/refunds/:id updates metadata",
+        "GET /v1/refunds returns paginated list",
+        "POST /v1/refunds/:id/cancel cancels a pending refund (for clone, returns error since refunds succeed immediately)",
+        "Typecheck passes"
+      ],
+      "priority": 16,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-017",
+      "title": "Balance: Retrieve endpoint",
+      "description": "As a developer, I want to retrieve the account balance at GET /v1/balance.",
+      "acceptanceCriteria": [
+        "GET /v1/balance returns a static balance object (singleton, no id field)",
+        "Response has object: 'balance', livemode: false",
+        "Includes available array with [{amount, currency: 'usd', source_types: {card: amount}}]",
+        "Includes pending array with [{amount: 0, currency: 'usd', source_types: {card: 0}}]",
+        "Includes connect_reserved array with [{amount: 0, currency: 'usd'}]",
+        "Includes instant_available array matching available shape",
+        "Typecheck passes"
+      ],
+      "priority": 17,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-018",
+      "title": "Checkout Sessions: Create, Retrieve, Update, List endpoints",
+      "description": "As a developer, I want basic CRUD + List for Checkout Session objects at /v1/checkout/sessions.",
+      "acceptanceCriteria": [
+        "POST /v1/checkout/sessions creates a session with cs_test_ prefixed ID; requires mode (400 if missing)",
+        "For payment/subscription modes, line_items required (each with price and quantity)",
+        "Sets initial status='open', payment_status='unpaid'",
+        "Generates dummy url field pointing to fake checkout URL",
+        "Sets expires_at to created + 24 hours if not provided",
+        "Supports: success_url, cancel_url, customer, customer_email, metadata, payment_method_types, billing_address_collection, automatic_tax, payment_intent_data, subscription_data, locale, client_reference_id, currency",
+        "Response matches full spec shape: after_expiration, allow_promotion_codes, amount_subtotal/total, client_secret, consent, consent_collection, custom_fields, custom_text, customer_creation, customer_details, invoice, invoice_creation, payment_intent, payment_link, payment_method_collection, payment_method_configuration_details, payment_method_options, payment_status, shipping_*, submit_type, subscription, total_details",
+        "GET /v1/checkout/sessions/:id retrieves or returns 404",
+        "POST /v1/checkout/sessions/:id updates mutable fields",
+        "GET /v1/checkout/sessions returns paginated list",
+        "Typecheck passes"
+      ],
+      "priority": 18,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-019",
+      "title": "Checkout Sessions: Line Items + Expire endpoints",
+      "description": "As a developer, I want to list line items and expire Checkout Sessions.",
+      "acceptanceCriteria": [
+        "GET /v1/checkout/sessions/:id/line_items returns paginated list of line items for the session",
+        "POST /v1/checkout/sessions/:id/expire transitions status from open to expired; returns 400 if already expired or complete",
+        "Typecheck passes"
+      ],
+      "priority": 19,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-020",
+      "title": "Setup Intents: Create, Retrieve, Update, List endpoints",
+      "description": "As a developer, I want basic CRUD + List for Setup Intent objects at /v1/setup_intents.",
+      "acceptanceCriteria": [
+        "POST /v1/setup_intents creates a setup intent with seti_ prefixed ID",
+        "Generates client_secret in format {seti_id}_secret_{random}",
+        "Status on create: no PM -> requires_payment_method; with PM -> requires_confirmation; with PM and confirm=true -> succeeded",
+        "Supports: customer, description, metadata, payment_method, payment_method_types, automatic_payment_methods, confirm, usage, return_url",
+        "Response matches spec shape: application, cancellation_reason, flow_directions, last_setup_error, latest_attempt, mandate, next_action, on_behalf_of, payment_method_configuration_details, payment_method_options, single_use_mandate",
+        "GET /v1/setup_intents/:id retrieves or returns 404",
+        "POST /v1/setup_intents/:id updates mutable fields",
+        "GET /v1/setup_intents returns paginated list",
+        "Typecheck passes"
+      ],
+      "priority": 20,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-021",
+      "title": "Setup Intents: Confirm and Cancel actions",
+      "description": "As a developer, I want to confirm and cancel Setup Intents via action endpoints.",
+      "acceptanceCriteria": [
+        "POST /v1/setup_intents/:id/confirm transitions to succeeded with valid PM; accepts optional payment_method and return_url",
+        "POST /v1/setup_intents/:id/cancel sets status=canceled; accepts optional cancellation_reason (abandoned, requested_by_customer, duplicate)",
+        "Returns 400 if action is invalid for current status",
+        "Typecheck passes"
+      ],
+      "priority": 21,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-022",
+      "title": "Integration tests for all endpoints",
+      "description": "As a developer, I want test coverage across all 68 endpoints to verify correct response shapes and behavior.",
+      "acceptanceCriteria": [
+        "Tests for Customers: create, retrieve, update, delete, list",
+        "Tests for Payment Methods: create (card), retrieve, attach, detach, list by customer",
+        "Tests for Payment Intents: create, confirm, capture, cancel with status transitions",
+        "Tests for Charges: create, retrieve, capture",
+        "Tests for Products: create, retrieve, update, delete, list",
+        "Tests for Prices: create with product, create with product_data, retrieve, list",
+        "Tests for Subscriptions: create, cancel, list",
+        "Tests for Invoices: create, finalize, pay, void",
+        "Tests for Refunds: create (full and partial), verify charge updated",
+        "Tests for Balance: retrieve returns correct shape",
+        "Tests for Checkout Sessions: create, expire",
+        "Tests for Setup Intents: create, confirm, cancel",
+        "Tests verify 401 for missing/bad auth on at least one endpoint",
+        "Tests verify 400 for missing required params",
+        "Tests verify 404 for non-existent resources",
+        "All tests pass",
+        "Typecheck passes"
+      ],
+      "priority": 22,
+      "passes": false,
+      "notes": ""
+    }
+  ]
+}
